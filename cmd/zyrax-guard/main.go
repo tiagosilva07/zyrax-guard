@@ -449,7 +449,7 @@ func cmdScan(args []string) int {
 		results = append(results, r)
 	}
 	if *deep && ctx.Err() != nil {
-		fmt.Fprintf(os.Stderr, "note: --deep time budget (%s) exceeded; remaining packages were checked without deep analysis\n", scanDeepBudget)
+		fmt.Fprintf(os.Stderr, "note: --deep time budget (%s) exceeded; some requested checks could not complete\n", scanDeepBudget)
 	}
 	reporterFor(*asJSON, *asSARIF).Report(results)
 	var verdicts []string
@@ -461,7 +461,7 @@ func cmdScan(args []string) int {
 
 // scanDeepBudget caps the total wall-clock of a `scan --deep` pass. It's
 // generous for a typical PR diff (a handful of added deps) but stops a huge or
-// slow diff from hanging CI; remaining deps degrade to metadata-only checks.
+// slow diff from hanging CI; checks that cannot complete return ERROR.
 const scanDeepBudget = 3 * time.Minute
 
 // scanDeepContext returns the context scan uses for each package check. With
