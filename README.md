@@ -419,8 +419,8 @@ zyrax-guard scan --deep                          # PR gate, deep mode
 
 It flags red-flag patterns — network calls, process spawning, base64/obfuscated `eval` —
 and **BLOCKs** on dangerous combinations (e.g. "download a script and run it"). It runs
-**no code** (purely static) and is **best-effort**: if the artifact cannot be fetched you
-get an informational note, never a false block.
+**no code** (purely static). If the artifact cannot be fetched, the requested inspection is
+incomplete and returns **ERROR**, unless another check has already produced **BLOCK**.
 
 Zero added dependencies — the extractor uses stdlib `archive/tar` + `compress/gzip` only.
 

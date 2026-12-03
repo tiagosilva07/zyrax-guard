@@ -110,7 +110,7 @@ func TestCheckWithDeep(t *testing.T) {
 		t.Fatalf("deep check should BLOCK on malicious postinstall, got %v", r.Verdict)
 	}
 
-	// InstallCode error → Info signal, not BLOCK
+	// A requested analysis that cannot fetch the artifact must return ERROR.
 	o2 := &Orchestrator{
 		Eco: stubEco{
 			exists:  true,
@@ -122,17 +122,17 @@ func TestCheckWithDeep(t *testing.T) {
 		Policy: stubPolicy{d: seam.Defer},
 	}
 	r := o2.CheckWith(context.Background(), "pkg", "", true)
-	if r.Verdict == verdict.Block {
-		t.Fatal("InstallCode error must not BLOCK (best-effort)")
+	if r.Verdict != verdict.Error {
+		t.Fatalf("InstallCode error should return ERROR, got %v", r.Verdict)
 	}
 	found := false
 	for _, s := range r.Signals {
-		if s.Check == verdict.RuleSuspiciousInstall && s.Level == verdict.LevelInfo {
+		if s.Check == verdict.RuleCheckError && s.Level == verdict.LevelError {
 			found = true
 		}
 	}
 	if !found {
-		t.Fatalf("InstallCode error should produce an Info signal, got %+v", r.Signals)
+		t.Fatalf("InstallCode error should produce a check error signal, got %+v", r.Signals)
 	}
 }
 
