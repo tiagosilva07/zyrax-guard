@@ -22,7 +22,7 @@ func (o *Orchestrator) Check(ctx context.Context, name, version string) verdict.
 }
 
 // CheckWith vets a package; when deep, it also downloads the artifact and runs the
-// install-script analyzer (best-effort: a fetch error is an Info signal, not a BLOCK).
+// install-script analyzer. A fetch failure leaves the requested check unverified.
 func (o *Orchestrator) CheckWith(ctx context.Context, name, version string, deep bool) verdict.Result {
 	switch o.Policy.Decide(name) {
 	case seam.ForceAllow:
@@ -75,7 +75,7 @@ func (o *Orchestrator) CheckWith(ctx context.Context, name, version string, deep
 	}
 	if deep {
 		if files, err := o.Eco.InstallCode(ctx, name, version); err != nil {
-			signals = append(signals, verdict.Signal{Check: verdict.RuleSuspiciousInstall, Level: verdict.LevelInfo, Message: "could not fetch artifact for deep analysis: " + err.Error()})
+			signals = append(signals, verdict.Signal{Check: verdict.RuleCheckError, Level: verdict.LevelError, Message: "deep analysis incomplete: could not fetch artifact: " + err.Error()})
 		} else {
 			signals = append(signals, AnalyzeInstallScripts(o.Eco.Name(), files))
 		}
