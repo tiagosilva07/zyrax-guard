@@ -1,6 +1,6 @@
 name: Publish npm + MCP registry
 
-# Publishes the npm wrapper (zyrax-guard + unscoped zyrax-guard-<platform>-<arch> packages)
+# Publishes the npm wrapper (zyrax-guard + @tiagosilva07/zyrax-guard-<platform>-<arch> packages)
 # and the MCP registry listing (server.json) for a release tag.
 #
 # Triggers:
@@ -9,10 +9,10 @@ name: Publish npm + MCP registry
 #     other workflows, so we chain off the Release workflow's completion instead.
 #   - workflow_dispatch to (re)publish a specific tag manually.
 #
-# REQUIREMENTS (publishing is intentionally gated — inert until these exist):
-#   - repo secret NPM_TOKEN: an npm Automation token (personal account is fine — packages
-#     are unscoped, no npm org required) with publish rights.
-#   - MCP registry: GitHub OIDC (no secret needed; uses id-token below). The registry
+# Authentication:
+#   - npm: configure this repository and publish-npm.yml as a trusted publisher
+#     with direct publish permission on all seven packages.
+#   - MCP registry: GitHub OIDC (uses id-token below). The registry
 #     trusts io.github.tiagosilva07/* from this repo's OIDC identity.
 on:
   workflow_dispatch:
@@ -34,59 +34,50 @@ jobs:
     # On workflow_run, only proceed when the Release workflow succeeded.
     if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     steps:
-      - name: Resolve tag + gate on NPM_TOKEN
-        id: gate
+      - name: Resolve release tag
+        id: release
         env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
           EVENT: ${{ github.event_name }}
-          INPUT_TAG: ${{ github.event.inputs.tag }}
+          INPUT_TAG: ${{ inputs.tag }}
           RUN_TAG: ${{ github.event.workflow_run.head_branch }}
         run: |
-          set -eu
+          set -euo pipefail
           if [ "$EVENT" = "workflow_dispatch" ]; then TAG="$INPUT_TAG"; else TAG="$RUN_TAG"; fi
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          if [ -n "${NPM_TOKEN:-}" ] && [ -n "$TAG" ]; then
-            echo "enabled=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "NPM_TOKEN missing or tag empty (tag='$TAG') — skipping."
-            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([+-][0-9A-Za-z.+-]+)?$ ]]; then
+            echo "Expected a version tag, for example v0.13.1." >&2
+            exit 1
           fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
       - name: Checkout (release tag)
-        if: steps.gate.outputs.enabled == 'true'
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd  # pin: actions/checkout@v5
         with:
-          ref: ${{ steps.gate.outputs.tag }}
+          ref: refs/tags/${{ steps.release.outputs.tag }}
+          persist-credentials: false
 
       - name: Set up Node.js
-        if: steps.gate.outputs.enabled == 'true'
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # pin: actions/setup-node@v4
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38  # pin: actions/setup-node@v6.5.0
         with:
-          node-version: "22"
+          node-version: "24"
           registry-url: "https://registry.npmjs.org"
 
       - name: Download release binaries
-        if: steps.gate.outputs.enabled == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.gate.outputs.tag }}
+          TAG: ${{ steps.release.outputs.tag }}
         run: |
           set -euo pipefail
           mkdir -p dist
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir dist --pattern 'zyrax-guard-*'
 
       - name: Stage npm packages
-        if: steps.gate.outputs.enabled == 'true'
         env:
-          TAG: ${{ steps.gate.outputs.tag }}
+          TAG: ${{ steps.release.outputs.tag }}
         run: |
           set -euo pipefail
           node scripts/build-npm.mjs "${TAG#v}" dist
 
-      - name: Publish to npm (platform packages, then main; with provenance)
-        if: steps.gate.outputs.enabled == 'true'
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - name: Publish to npm (platform packages, then main; OIDC)
         run: |
           set -euo pipefail
           # Idempotent: skip versions already on npm (so re-runs after a partial
@@ -99,14 +90,13 @@ jobs:
             if npm view "${name}@${ver}" version >/dev/null 2>&1; then
               echo "skip ${name}@${ver} — already published"
             else
-              npm publish "./${d}" --access public --provenance
+              npm publish "./${d}" --access public
             fi
           }
           for d in npm/platforms/*/; do publish_dir "$d"; done
           publish_dir "npm/zyrax-guard/"
 
       - name: Install mcp-publisher (pinned + checksum-verified)
-        if: steps.gate.outputs.enabled == 'true'
         env:
           # Pin the version and verify the checksum — never curl /releases/latest.
           # Runner is ubuntu-latest (linux/amd64). Bump both on upgrade:
@@ -122,15 +112,13 @@ jobs:
           rm -f mcp-publisher.tar.gz
 
       - name: Stamp server.json version
-        if: steps.gate.outputs.enabled == 'true'
         env:
-          V: ${{ steps.gate.outputs.tag }}
+          V: ${{ steps.release.outputs.tag }}
         run: |
           set -euo pipefail
           node -e "const fs=require('fs');const v=process.env.V.replace(/^v/,'');const s=JSON.parse(fs.readFileSync('server.json','utf8'));s.version=v;s.packages[0].version=v;fs.writeFileSync('server.json',JSON.stringify(s,null,2)+'\n')"
 
       - name: Authenticate + publish to MCP registry (OIDC)
-        if: steps.gate.outputs.enabled == 'true'
         run: |
           set -euo pipefail
           ./mcp-publisher login github-oidc
