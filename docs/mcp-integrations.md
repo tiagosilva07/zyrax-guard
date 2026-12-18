@@ -18,8 +18,10 @@ zyrax-guard mcp install --global   # registers globally with Claude Code (user s
 ```
 
 This merges a `zyrax-guard` entry into your `.mcp.json` without touching other servers, and
-auto-detects the right command (`zyrax-guard mcp` vs `npx -y zyrax-guard mcp`). The
-client-specific JSON below is the manual equivalent.
+auto-detects the right command (`zyrax-guard mcp` vs `npx -y zyrax-guard mcp`). Override
+with `--command binary|npx`. `--global` delegates to `claude mcp add -s user` (it prints
+the manual command if the `claude` CLI isn't installed). The client-specific JSON below is
+the manual equivalent.
 
 ## Claude Code CLI
 
@@ -166,4 +168,4 @@ A `BLOCK` is a normal result (not an MCP error) — the agent should stop and te
 rather than proceeding with the install.
 
 Guard also exposes a `scan_agents` tool over MCP — see
-[Auditing AI agent configs](../README.md#auditing-ai-agent-configs-scan-agents).
+[Auditing AI agent configs](scan-agents.md).
