@@ -1,10 +1,76 @@
 # Using Zyrax Guard in CI
 
-The fastest way to gate a repo is the [GitHub Action](../README.md#github-action). The
-recipes below show the underlying `zyrax-guard scan` invocations for a PR gate across
+The fastest way to gate a repo is the [GitHub Action](#github-action). The
+recipes after it show the underlying `zyrax-guard scan` invocations for a PR gate across
 ecosystems — useful for non-GitHub CI or custom pipelines.
 
 > **Pin for production:** these examples pin third-party actions to commit SHAs — mutable tags are a supply-chain risk (the exact risk Guard exists to catch). Pin `zyrax-guard` to an exact version or commit SHA too for fully reproducible CI.
+
+## GitHub Action
+
+Gate every pull request. By default (`scan: both`) Zyrax Guard audits AI agent configs
+(prompt injection, malicious MCP servers, risky permissions) **and** gates dependencies
+added in the PR, failing the check if anything is blocked. Add
+`.github/workflows/zyrax-guard.yml`:
+
+```yaml
+name: Zyrax Guard
+on: pull_request
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd  # pin: actions/checkout@v5
+        with:
+          fetch-depth: 0          # lets Guard diff against the PR base (added deps only)
+      - uses: tiagosilva07/zyrax-guard@v0
+        with:
+          ecosystem: npm          # npm | pypi | crates
+```
+
+On a pull request it scans only the dependencies added versus the base branch; otherwise
+it scans the whole lockfile. The job fails when a dependency is blocked. `@v0` tracks the
+latest 0.x release; pin an exact version (e.g. `@v0.7.1`) for fully reproducible CI.
+
+**Inputs** (all optional): `scan` (`deps | agents | both`, default `both`), `ecosystem`
+(default `npm`), `lockfile` (default per-ecosystem), `base` (explicit base lockfile),
+`strict` (treat WARN as failure), `deep` (inspect install scripts), `version` (Guard
+release, default `latest`), `fail-on-block` (default `true`), `sarif-file` (write
+dependency SARIF for Code Scanning), `agents-sarif-file` (write agent-config SARIF for
+Code Scanning), `args` (extra raw flags).
+
+Upload results to **GitHub Code Scanning** so findings show up inline on the PR:
+
+```yaml
+      - uses: tiagosilva07/zyrax-guard@v0
+        with:
+          sarif-file: zyrax-guard.sarif
+          fail-on-block: "false"   # let Code Scanning surface findings; don't hard-fail
+      - uses: github/codeql-action/upload-sarif@dd903d2e4f5405488e5ef1422510ee31c8b32357  # pin: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: zyrax-guard.sarif
+```
+
+Audit agent configs **and** dependencies, both surfaced in Code Scanning:
+
+```yaml
+      - uses: tiagosilva07/zyrax-guard@v0
+        with:
+          scan: both
+          sarif-file: zyrax-guard-deps.sarif
+          agents-sarif-file: zyrax-guard-agents.sarif
+          fail-on-block: "false"
+      - uses: github/codeql-action/upload-sarif@dd903d2e4f5405488e5ef1422510ee31c8b32357  # pin: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: zyrax-guard-deps.sarif
+          category: zyrax-guard-deps
+      - uses: github/codeql-action/upload-sarif@dd903d2e4f5405488e5ef1422510ee31c8b32357  # pin: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: zyrax-guard-agents.sarif
+          category: zyrax-guard-agents
+```
+
+(That job needs `permissions: { security-events: write }`.)
 
 ## GitHub Actions (PR gate)
 
@@ -48,7 +114,7 @@ prompt injection, malicious MCP servers, and risky permissions:
 ```
 
 Add `--sarif` to emit SARIF 2.1.0 and upload it via `github/codeql-action/upload-sarif@v3`
-so findings surface inline on the PR. The [GitHub Action](../README.md#github-action)
+so findings surface inline on the PR. The [GitHub Action](#github-action)
 (`scan: both` + `agents-sarif-file`) wires both the dependency and agent-config scans up
 for you.
 
@@ -84,4 +150,4 @@ zyrax-guard scan --ecosystem gomod \
 
 Typosquat/popularity checks are skipped for Go modules (the module proxy has no
 download-count endpoint) — this gate still catches nonexistent module paths and OSV
-malware/vulnerability matches. See [Ecosystems](../README.md#ecosystems) in the README.
+malware/vulnerability matches. See [Ecosystems](package-checks.md#ecosystems).
